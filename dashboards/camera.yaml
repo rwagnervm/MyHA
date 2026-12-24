@@ -1,0 +1,76 @@
+views:
+  - panel: true
+    title: Grid
+    path: grid
+    cards:
+      - type: vertical-stack
+        cards:
+          - type: conditional
+            conditions:
+              - condition: screen
+                media_query: '(orientation: landscape)'
+            card:
+              type: grid
+              columns: 2
+              square: false
+              cards:
+                - type: custom:webrtc-camera
+                  url: rua1
+                  mode: webrtc
+                  width: 50%
+                - type: custom:webrtc-camera
+                  url: garagem
+                  mode: webrtc
+                  width: 50%
+                - type: custom:webrtc-camera
+                  url: elgin
+                  mode: webrtc
+                  width: 50%
+          - type: conditional
+            conditions:
+              - condition: screen
+                media_query: '(orientation: portrait)'
+            card:
+              type: grid
+              columns: 1
+              square: false
+              cards:
+                - type: custom:webrtc-camera
+                  url: rua1
+                  mode: webrtc
+                - type: custom:webrtc-camera
+                  url: garagem
+                  mode: webrtc
+                - type: custom:webrtc-camera
+                  url: elgin
+                  mode: webrtc
+  - panel: true
+    title: Rua
+    path: camera1
+    cards:
+      - type: custom:webrtc-camera
+        url: rua1
+        mode: webrtc
+  - panel: true
+    title: Garagem
+    path: camera2
+    cards:
+      - type: custom:webrtc-camera
+        url: garagem
+        mode: webrtc
+  - panel: true
+    title: Pai
+    path: camera3
+    cards:
+      - type: custom:webrtc-camera
+        url: !secret camera_pai_rtsp_url
+        mode: webrtc
+    type: panel
+  - panel: true
+    title: Campainha
+    path: campainha
+    cards:
+      - type: custom:webrtc-camera
+        url: elgin
+        mode: webrtc
+title: Home

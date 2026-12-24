@@ -1,0 +1,296 @@
+# Robô aspirador Neatsvor X500 — ESPHome no lugar do firmware WeBack.
+# Módulo: Ai-Thinker ESP-12S (ESP8266EX, 4 MB) na plaquinha 1.01-0010-2025.
+# Protocolo (ver ~/dev/robo-x500/PROTOCOLO.md): AA <len> <payload> <soma(payload)&0xFF>, 115200 8N1.
+# Backup do firmware original: ~/dev/robo-x500/backup/x500_esp_flash_4MB_original.bin
+
+esphome:
+  name: robo-x500
+  friendly_name: Robô X500
+
+esp8266:
+  board: esp12e
+
+wifi:
+  ssid: !secret wifi_ssid
+  password: !secret wifi_password
+  fast_connect: true
+
+api:
+  reboot_timeout: 0s
+  encryption:
+    key: !secret api_key
+
+# A UART0 (GPIO1/GPIO3) é a ligação com a placa do robô: o log não pode usá-la.
+logger:
+  baud_rate: 0
+
+ota:
+  - platform: esphome
+    password: !secret api_password
+
+uart:
+  id: uart_robo
+  tx_pin: GPIO1
+  rx_pin: GPIO3
+  baud_rate: 115200
+  rx_buffer_size: 256
+
+# ---------------------------------------------------------------- leitura
+sensor:
+  - platform: template
+    id: bateria
+    name: Bateria
+    unit_of_measurement: "%"
+    device_class: battery
+    state_class: measurement
+    accuracy_decimals: 0
+  - platform: wifi_signal
+    name: Sinal Wi-Fi
+    update_interval: 60s
+    entity_category: diagnostic
+
+globals:
+  - id: potencia_robo
+    type: uint8_t
+    initial_value: "0"
+  - id: com_mop
+    type: bool
+    initial_value: "false"
+  - id: estado_robo        # byte 4 do status; 0xFF = ainda não recebido
+    type: uint8_t
+    initial_value: "0xFF"
+
+text_sensor:
+  - platform: template
+    id: estado
+    name: Estado
+    icon: mdi:robot-vacuum
+    # Automação: ao começar a aspirar (sem o mop), coloca a potência em Forte.
+    on_value:
+      - if:
+          condition:
+            lambda: 'return x == "Limpando" && !id(com_mop) && id(potencia_robo) != 0x01;'
+          then:
+            - delay: 1s
+            - uart.write: { id: uart_robo, data: [0xAA, 0x03, 0x02, 0x24, 0x01, 0x27] }
+            - logger.log: "Limpeza iniciada: potência ajustada para Forte"
+  - platform: template
+    id: erro
+    name: Erro
+    icon: mdi:alert-circle-outline
+
+binary_sensor:
+  - platform: template
+    id: em_erro
+    name: Com problema
+    device_class: problem
+  # Sensor hall da placa: o ímã do reservatório de mop faz o byte 5 do status sair de 00.
+  - platform: template
+    id: mop_encaixado
+    name: Mop encaixado
+    icon: mdi:water-check
+
+interval:
+  # Lê e decodifica os quadros vindos da placa.
+  - interval: 50ms
+    then:
+      - lambda: |-
+          static std::vector<uint8_t> buf;
+          static std::vector<uint8_t> ultimo;
+          uint8_t b;
+          while (id(uart_robo).available() && id(uart_robo).read_byte(&b)) buf.push_back(b);
+          if (buf.size() > 512) buf.clear();
+          while (true) {
+            auto it = std::find(buf.begin(), buf.end(), 0xAA);
+            buf.erase(buf.begin(), it);                       // descarta lixo antes do cabeçalho
+            if (buf.size() < 2) break;
+            size_t total = 2 + buf[1] + 1;
+            if (buf.size() < total) break;                    // quadro incompleto
+            uint8_t ck = 0;
+            for (size_t i = 2; i < total - 1; i++) ck += buf[i];
+            if (buf[1] == 0 || ck != buf[total - 1]) { buf.erase(buf.begin()); continue; }
+            std::vector<uint8_t> p(buf.begin() + 2, buf.begin() + total - 1);
+            buf.erase(buf.begin(), buf.begin() + total);
+
+            if (p[0] != 0x06 || p.size() < 28) {
+              if (!(p.size() == 1 && p[0] == 0x02)) {        // ACK "02" é ignorado
+                ESP_LOGI("robo", "Evento: %s", format_hex_pretty(p).c_str());
+              }
+              continue;
+            }
+            if (p == ultimo) continue;
+            ultimo = p;
+
+            // antes do estado: a automação da potência usa estes valores
+            id(potencia_robo) = p[6];
+            id(com_mop) = p[5] != 0x00;
+            id(estado_robo) = p[4];
+            const char *est;
+            switch (p[4]) {
+              // códigos extraídos da função de decodificação do firmware original (0x4023f2e0)
+              case 0x00: est = "Limpando bordas"; break;
+              case 0x01: est = "Limpeza localizada"; break;
+              case 0x02: est = "Limpando"; break;
+              case 0x03: est = "Voltando à base"; break;
+              case 0x04: est = "Parado"; break;
+              case 0x05: est = "Hibernando"; break;
+              case 0x06: est = "Carregando na base"; break;
+              case 0x07: est = "Carregando"; break;
+              case 0x08: est = "Carga completa"; break;
+              case 0x09: est = "Erro"; break;
+              case 0x0A: est = "Controle manual"; break;
+              case 0x0B: est = "Passando pano"; break;
+              case 0x0C: est = "Limpando em zigue-zague"; break;
+              default: est = nullptr;
+            }
+            id(estado).publish_state(est ? std::string(est) : str_sprintf("Desconhecido (0x%02X)", p[4]));
+            if (!est) ESP_LOGW("robo", "Estado desconhecido 0x%02X: %s", p[4], format_hex_pretty(p).c_str());
+
+            const char *e;
+            switch (p[26]) {
+              case 0x00: e = "Nenhum"; break;
+              case 0x01: e = "Roda esquerda suspensa"; break;
+              case 0x02: e = "Escova principal presa"; break;
+              case 0x03: e = "Roda direita suspensa"; break;
+              case 0x04: e = "Roda esquerda presa"; break;
+              case 0x05: e = "Roda direita presa"; break;
+              case 0x06: e = "Fora do chão"; break;
+              case 0x07: e = "Escova lateral presa"; break;
+              case 0x08: e = "Código perdido (CodeDropped)"; break;
+              case 0x09: e = "Sensor de colisão"; break;
+              case 0x0A: e = "Sem reservatório de pó"; break;
+              case 0x0C: e = "Sensor antiqueda"; break;
+              case 0x0D: e = "Reservatório de pó cheio"; break;
+              case 0x0E: e = "Sobrecorrente"; break;
+              case 0x0F: e = "Motor de sucção travado"; break;
+              case 0x10: e = "Rodas no ar"; break;
+              case 0x11: e = "Chave inferior desligada ao carregar"; break;
+              case 0x12: e = "Erro de carga"; break;
+              case 0x13: e = "Robô preso"; break;
+              case 0x14: e = "Sem reservatório de água"; break;
+              case 0x15: e = "Sem pano de mop"; break;
+              case 0x16: e = "Reservatório de água vazio"; break;
+              case 0x17: e = "Bomba de água com defeito"; break;
+              case 0x18: e = "Bomba vibratória com defeito"; break;
+              case 0x19: e = "Bateria fraca"; break;
+              default: e = nullptr;
+            }
+            id(erro).publish_state(e ? std::string(e) : str_sprintf("Código 0x%02X", p[26]));
+            id(em_erro).publish_state(p[4] == 0x09 || p[26] != 0x00);
+            id(bateria).publish_state(p[27]);
+            id(mop_encaixado).publish_state(id(com_mop));
+            // byte 6: 00 Normal, 01 Forte, 02 sucção desligada, 03 Silencioso, 04 Máx. (só 00/01 no select)
+            if (p[6] == 0x00 && id(potencia).active_index() != optional<size_t>(0)) id(potencia).publish_state((size_t) 0);
+            if (p[6] == 0x01 && id(potencia).active_index() != optional<size_t>(1)) id(potencia).publish_state((size_t) 1);
+          }
+
+  # Heartbeat igual ao do firmware original.
+  - interval: 10s
+    then:
+      - uart.write:
+          id: uart_robo
+          data: [0xAA, 0x04, 0x05, 0x00, 0x00, 0x00, 0x05]
+
+# ---------------------------------------------------------------- comandos
+switch:
+  # Liga/desliga a limpeza. O estado vem do robô, então acompanha também o botão físico.
+  # Ligar escolhe pelo reservatório encaixado: mop = passar pano, pó = aspirar. Desligar = parar.
+  - platform: template
+    id: limpeza_automatica
+    name: Limpeza automática
+    icon: mdi:robot-vacuum
+    # DISABLED: qualquer outro modo mandaria ligar ou parar o robô a cada reinício do ESP.
+    restore_mode: DISABLED
+    lambda: |-
+      switch (id(estado_robo)) {
+        case 0xFF: return {};
+        case 0x00: case 0x01: case 0x02: case 0x0B: case 0x0C: return true;   // bordas, localizada, automática, mop, zigue-zague
+        default: return false;
+      }
+    turn_on_action:
+      - if:
+          condition:
+            lambda: 'return id(com_mop);'
+          then:
+            - uart.write: { id: uart_robo, data: [0xAA, 0x03, 0x02, 0x22, 0x04, 0x28] }
+          else:
+            - uart.write: { id: uart_robo, data: [0xAA, 0x03, 0x02, 0x22, 0x02, 0x26] }
+    turn_off_action:
+      - uart.write: { id: uart_robo, data: [0xAA, 0x03, 0x02, 0x26, 0x00, 0x28] }
+
+script:
+  # Botão de 3 estágios: limpando -> voltar à base -> parar -> limpar...
+  # Decide pelo estado real do robô, então não se perde se ele for comandado por outro meio.
+  # mode single + delay: ignora toques repetidos enquanto o robô troca de estado.
+  - id: proximo_estagio
+    mode: single
+    then:
+      - lambda: |-
+          switch (id(estado_robo)) {
+            case 0xFF: ESP_LOGW("robo", "Botão de ciclo ignorado: estado ainda não recebido"); break;
+            case 0x00: case 0x01: case 0x02: case 0x0B: case 0x0C:   // limpando -> voltar à base
+              id(voltar_base).press(); break;
+            case 0x03:                                               // voltando à base -> parar
+              id(parar).press(); break;
+            default:                                                 // parado, na base etc. -> limpar
+              id(limpeza_automatica).turn_on(); break;
+          }
+      - delay: 1500ms
+
+button:
+  - platform: template
+    name: Ciclo de limpeza
+    icon: mdi:sync
+    on_press:
+      - script.execute: proximo_estagio
+  - platform: template
+    name: Limpeza localizada
+    icon: mdi:target
+    on_press:
+      - uart.write: { id: uart_robo, data: [0xAA, 0x03, 0x02, 0x22, 0x01, 0x25] }
+  - platform: template
+    name: Limpeza de bordas
+    icon: mdi:border-outside
+    on_press:
+      - uart.write: { id: uart_robo, data: [0xAA, 0x03, 0x02, 0x22, 0x00, 0x24] }
+  - platform: template
+    name: Limpeza em zigue-zague
+    icon: mdi:sine-wave
+    on_press:
+      - uart.write: { id: uart_robo, data: [0xAA, 0x03, 0x02, 0x22, 0x05, 0x29] }
+  - platform: template
+    name: Passar pano
+    icon: mdi:water
+    on_press:
+      - uart.write: { id: uart_robo, data: [0xAA, 0x03, 0x02, 0x22, 0x04, 0x28] }
+  - platform: template
+    id: voltar_base
+    name: Voltar à base
+    icon: mdi:home-import-outline
+    on_press:
+      - uart.write: { id: uart_robo, data: [0xAA, 0x03, 0x02, 0x22, 0x03, 0x27] }
+  - platform: template
+    id: parar
+    name: Parar
+    icon: mdi:stop
+    on_press:
+      - uart.write: { id: uart_robo, data: [0xAA, 0x03, 0x02, 0x26, 0x00, 0x28] }
+  - platform: restart
+    name: Reiniciar
+    entity_category: config
+
+select:
+  - platform: template
+    id: potencia
+    name: Potência
+    icon: mdi:fan
+    optimistic: true
+    options: [Normal, Forte]
+    initial_option: Normal
+    restore_value: true
+    set_action:
+      - uart.write:
+          id: uart_robo
+          data: !lambda |-
+            uint8_t v = (x == "Forte") ? 0x01 : 0x00;
+            return {0xAA, 0x03, 0x02, 0x24, v, (uint8_t) (0x02 + 0x24 + v)};

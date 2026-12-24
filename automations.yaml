@@ -1,0 +1,744 @@
+- id: Apagar_Luzes_Ao_Sair
+  alias: Apagar as luzes ao sair
+  triggers:
+  - platform: state
+    entity_id: person.roberto_wagner
+    to: not_home
+    for:
+      minutes: 2
+  conditions:
+  - condition: state
+    entity_id: group.todos_dispositivos
+    state: 'on'
+  actions:
+  - entity_id: alarm_control_panel.alarme
+    action: alarm_control_panel.alarm_arm_away
+  - data:
+      data:
+        ttl: 0
+        priority: high
+        notification_icon: mdi:home-lightbulb
+        tag: luzes-ligadas
+        actions:
+        - action: desligar_luzes_notification
+          title: Desligar luzes
+        title: Existem luzes ligadas em casa. Deseja desligá-las?
+      message: '{{ expand(''group.todos_dispositivos'') | selectattr(''state'', ''equalto'',
+        ''on'') | map(attribute=''name'') | list | join('', '') }}'
+    action: notify.mobile_app_s23
+  mode: single
+- alias: Sincronizar Luzes do Banheiro
+  id: sincronizar_luzes_banheiro
+  mode: queued
+  max: 3
+  trigger:
+  - platform: state
+    entity_id:
+    - light.luz_banheiro_teto
+    - light.luz_banheiro_espelho
+    from:
+    - 'on'
+    - 'off'
+    to:
+    - 'on'
+    - 'off'
+  action:
+  - variables:
+      target_light: '{{ iif(trigger.entity_id == ''light.luz_banheiro_teto'', ''light.luz_banheiro_espelho'',
+        ''light.luz_banheiro_teto'') }}
+
+        '
+  - condition: template
+    value_template: '{{ trigger.to_state.state != states(target_light) }}'
+  - service: light.turn_{{ trigger.to_state.state }}
+    target:
+      entity_id: '{{ target_light }}'
+- alias: Sincronizar Luzes do Lavabo
+  id: sincronizar_luzes_lavabo
+  trigger:
+  - platform: state
+    entity_id:
+    - light.luz_lavabo_teto
+    - light.luz_lavabo_espelho
+  condition:
+  - condition: template
+    value_template: '{{ trigger.to_state.context.parent_id is none or trigger.to_state.context.user_id
+      is not none }}'
+  - condition: template
+    value_template: '{{ trigger.to_state.state in [''on'', ''off''] }}'
+  action:
+  - variables:
+      target_light: '{{ iif(trigger.entity_id == ''light.luz_lavabo_teto'', ''light.luz_lavabo_espelho'',
+        ''light.luz_lavabo_teto'') }}
+
+        '
+  - condition: template
+    value_template: '{{ trigger.to_state.state != states(target_light) }}'
+  - service: homeassistant.turn_{{ trigger.to_state.state }}
+    target:
+      entity_id: '{{ target_light }}'
+  mode: single
+- id: DesligarLuzGaragemAposAtraso
+  alias: Desligar a luz da garagem após ausência de movimento
+  description: Desliga a luz da garagem quando ela foi acesa por automação (input_boolean.luz_da_garagem_ligada_por_automacao
+    ligado), o Frigate não vê pessoa há 5 min e o portão está fechado. Luz acesa pelo
+    interruptor fica acesa; o desligamento dela fica com 'Desligar luz da garagem
+    sem presença na sala'. Também limpa a marcação sempre que a luz apaga.
+  triggers:
+  - trigger: state
+    entity_id: light.luz_garagem
+    to: 'on'
+    for:
+      minutes: 5
+    id: avaliar
+  - trigger: state
+    entity_id: binary_sensor.garagem_person_occupancy
+    to: 'off'
+    for:
+      minutes: 5
+    id: avaliar
+  - trigger: state
+    entity_id: binary_sensor.portao_garagem
+    to: 'off'
+    for:
+      minutes: 2
+    id: avaliar
+  - trigger: state
+    entity_id: light.luz_garagem
+    to: 'off'
+    id: luz_apagou
+  conditions: []
+  actions:
+  - choose:
+    - conditions:
+      - condition: trigger
+        id: luz_apagou
+      sequence:
+      - action: input_boolean.turn_off
+        target:
+          entity_id: input_boolean.luz_da_garagem_ligada_por_automacao
+    - conditions:
+      - condition: trigger
+        id: avaliar
+      - condition: state
+        entity_id: input_boolean.luz_da_garagem_ligada_por_automacao
+        state: 'on'
+      - condition: state
+        entity_id: light.luz_garagem
+        state: 'on'
+      - condition: state
+        entity_id: binary_sensor.portao_garagem
+        state: 'off'
+      - condition: state
+        entity_id: binary_sensor.garagem_person_occupancy
+        state: 'off'
+        for:
+          minutes: 5
+      sequence:
+      - action: light.turn_off
+        target:
+          entity_id: light.luz_garagem
+  mode: queued
+- id: LuzGaragemPessoaFrigate
+  alias: Ligar luz da garagem ao detectar pessoa pelo Frigate
+  description: Só acende a luz à noite e marca input_boolean.luz_da_garagem_ligada_por_automacao,
+    para que o desligamento de 5 min se aplique apenas a acendimentos automáticos.
+  triggers:
+  - trigger: occupancy.detected
+    target:
+      entity_id: binary_sensor.garagem_person_occupancy
+  - trigger: garage_door.opened
+    target:
+      entity_id: binary_sensor.portao_garagem
+  conditions:
+  - condition: state
+    entity_id: light.luz_garagem
+    state: 'off'
+  - condition: or
+    conditions:
+    - condition: sun
+      after: sunset
+    - condition: sun
+      before: sunrise
+  actions:
+  - action: input_boolean.turn_on
+    target:
+      entity_id: input_boolean.luz_da_garagem_ligada_por_automacao
+  - action: light.turn_on
+    target:
+      entity_id: light.luz_garagem
+  mode: single
+- id: NotificarCampainha
+  alias: Notificar Campainha
+  triggers:
+  - platform: state
+    entity_id: binary_sensor.campainha
+    from: 'off'
+    to: 'on'
+  actions:
+  - data:
+      message: Alguem tocou a campainha
+      data:
+        ttl: 0
+        priority: high
+        notification_icon: mdi:bell-ring
+        clickAction: /dashboard-camera/camera1
+        tag: campainha
+    action: notify.mobile_app_s23
+  - action: esphome.echo_show_notify_picture
+    data:
+      message: Alguém tocou a campainha
+      title: ''
+      picture: camera.rua1
+      chime: 'on'
+      speak: 'on'
+      sound: ''
+      tag: campainha
+      seconds: 60
+    continue_on_error: true
+    note: 'Echo Show da sala (TECHO5): chime + câmera da rua ao vivo por 60 s, com
+      o aviso por cima; falha aqui não bloqueia o resto. title vazio: o TECHO5 1.6.78+
+      exige o campo; vazio para não ser falado.'
+  - target:
+      entity_id:
+      - media_player.echo_da_cozinha
+      - media_player.echo_do_quarto
+    data:
+      media_content_type: sound
+      media_content_id: amzn_sfx_doorbell_chime_01
+    action: media_player.play_media
+  - repeat:
+      sequence:
+      - data:
+          file: '{{ arquivo_salvar }}'
+        response_variable: snap
+        action: shell_command.snapshot_rua1
+      until: '{{ (snap.returncode == 0 and (snap.stdout | int(0)) > 20000) or repeat.index
+        >= 2 }}'
+  - if:
+    - condition: template
+      value_template: '{{ snap.returncode == 0 and (snap.stdout | int(0)) > 20000
+        }}'
+    then:
+    - data:
+        message: Alguem tocou a campainha
+        data:
+          ttl: 0
+          priority: high
+          alert_once: true
+          notification_icon: mdi:bell-ring
+          image: '{{ arquivo_ler }}'
+          clickAction: /dashboard-camera/camera1
+          tag: campainha
+      action: notify.mobile_app_s23
+    else:
+    - data:
+        level: warning
+        logger: automation.notificar_campainha
+        message: 'Snapshot da campainha falhou: rc={{ snap.returncode }} bytes={{
+          snap.stdout }} {{ snap.stderr }}'
+      action: system_log.write
+  variables:
+    time_str: '{{ now().strftime(''%Y%m%d_%H%M%S'') }}'
+    arquivo_salvar: /media/snapshots/campainha_rua1_{{ time_str }}.jpg
+    arquivo_ler: /media/local/snapshots/campainha_rua1_{{ time_str }}.jpg
+- id: ea922a0e769b4332b7daca298617a3cc
+  alias: notificar_portao_aberto
+  description: Notificar quando abrir o portão da garagem e repetir o aviso a cada
+    2 minutos enquanto ele continuar aberto.
+  triggers:
+  - platform: state
+    entity_id: binary_sensor.portao_garagem
+    from: 'off'
+    to: 'on'
+  actions:
+  - repeat:
+      sequence:
+      - data:
+          file: '{{ file_garagem_save }}'
+        response_variable: snap
+        action: shell_command.snapshot_garagem
+      until: '{{ (snap.returncode == 0 and (snap.stdout | int(0)) > 20000) or repeat.index
+        >= 2 }}'
+  - if:
+    - condition: template
+      value_template: '{{ snap.returncode == 0 and (snap.stdout | int(0)) > 20000
+        }}'
+    then:
+    - data:
+        message: Portão Aberto
+        data:
+          ttl: 0
+          priority: high
+          notification_icon: mdi:garage-open-variant
+          image: '{{ file_garagem_read }}'
+          clickAction: /lovelace-camera/camera1
+          tag: portao-garagem
+          actions:
+          - action: fechar_portao_notification
+            title: Fechar Portão
+      action: notify.mobile_app_s23
+    else:
+    - data:
+        level: warning
+        logger: automation.notificar_portao
+        message: 'Snapshot da garagem falhou: rc={{ snap.returncode }} bytes={{ snap.stdout
+          }} {{ snap.stderr }}'
+      action: system_log.write
+    - data:
+        message: Portão Aberto
+        data:
+          ttl: 0
+          priority: high
+          notification_icon: mdi:garage-open-variant
+          clickAction: /lovelace-camera/camera1
+          tag: portao-garagem
+          actions:
+          - action: fechar_portao_notification
+            title: Fechar Portão
+      action: notify.mobile_app_s23
+  - data:
+      file: '{{ file_rua_save }}'
+    continue_on_error: true
+    action: shell_command.snapshot_rua1
+  - alias: Lembrete a cada 2 minutos enquanto o portão estiver aberto
+    repeat:
+      while:
+      - condition: state
+        entity_id: binary_sensor.portao_garagem
+        state: 'on'
+      sequence:
+      - wait_for_trigger:
+        - trigger: state
+          entity_id: binary_sensor.portao_garagem
+          to: 'off'
+        timeout:
+          minutes: 2
+        continue_on_timeout: true
+      - condition: state
+        entity_id: binary_sensor.portao_garagem
+        state: 'on'
+      - data:
+          message: Portão continua aberto há {{ ((now() - states.binary_sensor.portao_garagem.last_changed).total_seconds()
+            // 60) | int }} minutos
+          data:
+            ttl: 0
+            priority: high
+            notification_icon: mdi:garage-alert-variant
+            clickAction: /lovelace-camera/camera1
+            tag: portao-garagem
+            actions:
+            - action: fechar_portao_notification
+              title: Fechar Portão
+        action: notify.mobile_app_s23
+  mode: restart
+  variables:
+    time_str: '{{ now().strftime(''%Y%m%d_%H%M%S'') }}'
+    file_garagem_save: /media/snapshots/portao_aberto_{{ time_str }}.jpg
+    file_garagem_read: /media/local/snapshots/portao_aberto_{{ time_str }}.jpg
+    file_rua_save: /media/snapshots/portao_aberto_rua1_{{ time_str }}.jpg
+- id: 8b25801c66aa4cf18b11b949d92edb13
+  alias: notificar_portao_fechado
+  description: Notificar quando fechar o portão da garagem
+  triggers:
+  - platform: state
+    entity_id: binary_sensor.portao_garagem
+    from: 'on'
+    to: 'off'
+  actions:
+  - repeat:
+      sequence:
+      - data:
+          file: '{{ file_garagem_save }}'
+        response_variable: snap
+        action: shell_command.snapshot_garagem
+      until: '{{ (snap.returncode == 0 and (snap.stdout | int(0)) > 20000) or repeat.index
+        >= 2 }}'
+  - if:
+    - condition: template
+      value_template: '{{ snap.returncode == 0 and (snap.stdout | int(0)) > 20000
+        }}'
+    then:
+    - data:
+        message: Portão Fechado
+        data:
+          ttl: 0
+          priority: high
+          notification_icon: mdi:garage-variant
+          image: '{{ file_garagem_read }}'
+          clickAction: /lovelace-camera/camera1
+          tag: portao-garagem
+      action: notify.mobile_app_s23
+    else:
+    - data:
+        level: warning
+        logger: automation.notificar_portao
+        message: 'Snapshot da garagem falhou: rc={{ snap.returncode }} bytes={{ snap.stdout
+          }} {{ snap.stderr }}'
+      action: system_log.write
+    - data:
+        message: Portão Fechado
+        data:
+          ttl: 0
+          priority: high
+          notification_icon: mdi:garage-variant
+          clickAction: /lovelace-camera/camera1
+          tag: portao-garagem
+      action: notify.mobile_app_s23
+  - data:
+      file: '{{ file_rua_save }}'
+    action: shell_command.snapshot_rua1
+  variables:
+    time_str: '{{ now().strftime(''%Y%m%d_%H%M%S'') }}'
+    file_garagem_save: /media/snapshots/portao_fechado_garagem_{{ time_str }}.jpg
+    file_garagem_read: /media/local/snapshots/portao_fechado_garagem_{{ time_str }}.jpg
+    file_rua_save: /media/snapshots/portao_fechado_rua1_{{ time_str }}.jpg
+- id: NotificationAction_FecharPortao
+  alias: NotificationAction_FecharPortao
+  trigger:
+  - platform: event
+    event_type: mobile_app_notification_action
+    event_data:
+      action: fechar_portao_notification
+  action:
+    service: button.press
+    entity_id: button.portao_garagem_botao_do_portao_da_garagem
+- id: Estacionando
+  alias: Estacionando
+  trigger:
+    platform: state
+    entity_id: binary_sensor.dirigindo
+    to: 'off'
+  action:
+  - action: notify.mobile_app_s23
+    data:
+      message: request_location_update
+      data:
+        ttl: 0
+        priority: high
+  - wait_template: '{{ states.device_tracker.s23_rwvm.last_updated > states.automation.estacionando.attributes.last_triggered
+      }}'
+    timeout: 10
+  - action: mqtt.publish
+    data:
+      topic: carro/wrv/gps
+      retain: true
+      payload: "{\n  \"latitude\": {{ state_attr('device_tracker.s23_rwvm', 'latitude')
+        | float(0) }},\n  \"longitude\": {{ state_attr('device_tracker.s23_rwvm',
+        'longitude') | float(0) }},\n  \"gps_accuracy\": {{ state_attr('device_tracker.s23_rwvm',
+        'gps_accuracy') | int(0) }}\n}"
+  - action: mqtt.publish
+    data:
+      topic: carro/wrv/estado
+      retain: true
+      payload: Estacionado
+  - action: notify.mobile_app_s23
+    data:
+      message: Carro estacionado
+      data:
+        notification_icon: mdi:car-search
+        ttl: 0
+        priority: high
+        clickAction: /map
+        tag: wrv-estacionando
+        action_data:
+          latitude: '{{ state_attr(''device_tracker.s23_rwvm'', ''latitude'') }}'
+          longitude: '{{ state_attr(''device_tracker.s23_rwvm'', ''longitude'') }}'
+- id: notificar_velocidade_internet_baixa
+  alias: Notificar velocidade de internet baixa
+  trigger:
+  - platform: numeric_state
+    entity_id: sensor.fast_com_download
+    below: 100
+  action:
+  - service: notify.mobile_app_s23
+    data:
+      message: 'A velocidade da internet está baixa: {{ states(''sensor.fast_com_download'')
+        }} Mbps.'
+      title: Internet Lenta
+- id: notificar_velocidade_internet_ok
+  alias: Notificar velocidade de internet Ok
+  trigger:
+  - platform: numeric_state
+    entity_id: sensor.fast_com_download
+    above: 100
+  action:
+  - service: notify.mobile_app_s23
+    data:
+      message: 'A velocidade da internet está Ok: {{ states(''sensor.fast_com_download'')
+        }} Mbps.'
+      title: Internet Ok
+- id: '1794532750451'
+  alias: Desligar luz da garagem sem presença na sala
+  description: 'Rede de segurança para a luz da garagem esquecida acesa (inclusive
+    pelo interruptor): apaga quando a sala está sem presença há 30 min e o Frigate
+    não vê ninguém na garagem. Não acende a luz.'
+  triggers:
+  - trigger: state
+    entity_id: binary_sensor.tze200_2aaelwxk_ts0225_occupancy
+    to: 'off'
+    for:
+      minutes: 30
+  - trigger: state
+    entity_id: light.luz_garagem
+    to: 'on'
+    for:
+      minutes: 30
+  conditions:
+  - condition: state
+    entity_id: light.luz_garagem
+    state: 'on'
+  - condition: state
+    entity_id: binary_sensor.tze200_2aaelwxk_ts0225_occupancy
+    state: 'off'
+    for:
+      minutes: 30
+  - condition: state
+    entity_id: binary_sensor.garagem_person_occupancy
+    state: 'off'
+  actions:
+  - action: light.turn_off
+    target:
+      entity_id: light.luz_garagem
+  mode: single
+- id: '1797349182187'
+  alias: 'Echo Show: segurar no relógio abre o painel da casa'
+  description: Segurar o dedo no relógio do Echo Show (Hold on the clock) abre o dashboard
+    Echo Casa, com as luzes e aparelhos da casa. A câmera da rua tem um botão nele.
+    Antes abria a câmera direto (script.echo_show_camera_rua_ao_vivo).
+  triggers:
+  - trigger: event
+    event_type: esphome.techo5_gesture
+    event_data:
+      gesture: hold
+      device: Echo Show
+    note: O TECHO5 só envia 'hold' com o relógio na tela.
+  conditions: []
+  actions:
+  - action: esphome.echo_show_dashboard_show_view
+    data:
+      path: echo-casa/casa
+      mode: ''
+  mode: single
+  max_exceeded: silent
+- id: '1797435063039'
+  alias: 'Aviso: automação ou script com erro'
+  description: 'Manda notificação no celular quando uma automação ou script registra
+    ERRO no log. Depende de system_log: fire_event: true no configuration.yaml.'
+  triggers:
+  - trigger: event
+    event_type: system_log_event
+    event_data:
+      level: ERROR
+  conditions:
+  - condition: template
+    value_template: '{{ trigger.event.data.name is string and (trigger.event.data.name.startswith(''homeassistant.components.automation.'')
+      or trigger.event.data.name.startswith(''homeassistant.components.script.''))
+      and ''aviso_automacao_ou_script_com_erro'' not in trigger.event.data.name }}'
+  actions:
+  - variables:
+      origem: '{{ trigger.event.data.name.split(''.'')[2] }}'
+      objeto: '{{ trigger.event.data.name.split(''.'')[3:] | join(''.'') }}'
+      texto: '{{ (trigger.event.data.message | join('' '') if trigger.event.data.message
+        is not string else trigger.event.data.message)[:300] }}'
+  - action: notify.mobile_app_s23
+    data:
+      title: 'Erro em {{ ''automação'' if origem == ''automation'' else ''script''
+        }}: {{ objeto }}'
+      message: '{{ texto }}'
+      data:
+        tag: erro_automacao_{{ objeto }}
+        notification_icon: mdi:alert-circle
+        clickAction: /config/logs
+  - delay:
+      minutes: 5
+  mode: single
+  max_exceeded: silent
+- id: '1797620937268'
+  alias: 'Campainha: notificar S23 com snapshot'
+  description: Botão da campainha (evento via cloud Tuya) → notificação no S23 com
+    imagem da câmera; tocar abre o dashboard doorbell-test (WebRTC + áudio bidirecional).
+  triggers:
+  - trigger: event.received
+    target:
+      entity_id: event.shci603_mensagem_da_campainha
+    options:
+      event_type:
+      - triggered
+    note: 'Só existe pela cloud: o DP136 local não muda ao apertar o botão.'
+  actions:
+  - action: notify.mobile_app_s23
+    data:
+      title: Campainha
+      message: Tem alguém na porta ({{ now().strftime('%H:%M:%S') }})
+      data:
+        clickAction: /doorbell-test/campainha
+        url: /doorbell-test/campainha
+        tag: campainha_camera
+        channel: Campainha
+        importance: high
+        priority: high
+        ttl: 0
+        actions:
+        - action: URI
+          title: Atender
+          uri: /doorbell-test/campainha
+        notification_icon: mdi:doorbell-video
+    note: 'Aviso imediato, sem foto: não espera o go2rtc pegar um quadro.'
+  - action: notify.mobile_app_s23
+    data:
+      title: Campainha
+      message: Tem alguém na porta ({{ now().strftime('%H:%M:%S') }})
+      data:
+        image: /api/camera_proxy/camera.campainha_local
+        clickAction: /doorbell-test/campainha
+        url: /doorbell-test/campainha
+        tag: campainha_camera
+        channel: Campainha
+        importance: high
+        priority: high
+        ttl: 0
+        actions:
+        - action: URI
+          title: Atender
+          uri: /doorbell-test/campainha
+        notification_icon: mdi:doorbell-video
+        alert_once: true
+    note: 'Mesma tag: substitui o aviso anterior com a foto local (camera.campainha_local)
+      sem tocar de novo.'
+  - delay:
+      seconds: 10
+    note: Evita várias notificações seguidas se apertarem o botão repetidamente.
+  mode: single
+  max_exceeded: silent
+- id: robo_x500_notificar_problema
+  alias: 'Robô: notificar travamento'
+  description: Avisa no S23 quando o robô X500 travar ou acusar qualquer erro, com
+    o motivo.
+  triggers:
+  - trigger: state
+    entity_id: binary_sensor.robo_x500_com_problema
+    to: 'on'
+    for:
+      seconds: 2
+    note: 2 s para o sensor de erro já trazer o motivo definitivo.
+  actions:
+  - action: notify.mobile_app_s23
+    data:
+      title: Robô travado
+      message: '{% set e = states(''sensor.robo_x500_erro'') %}{{ e if e not in [''Nenhum'',
+        ''unknown'', ''unavailable''] else ''O robô parou com um erro não identificado''
+        }}. Bateria: {{ states(''sensor.robo_x500_bateria'') | int(0) }}%.'
+      data:
+        ttl: 0
+        priority: high
+        notification_icon: mdi:robot-vacuum-alert
+        tag: robo-problema
+        actions:
+        - action: robo_x500_reiniciar
+          title: Reiniciar
+  mode: single
+  max_exceeded: silent
+- id: robo_x500_notificar_fim
+  alias: 'Robô: notificar fim da limpeza'
+  description: Avisa no S23 quando o robô X500 começa a voltar para a base, com o
+    botão Parar.
+  triggers:
+  - trigger: state
+    entity_id: sensor.robo_x500_estado
+    not_from:
+    - unavailable
+    - unknown
+    to: Voltando à base
+    for:
+      seconds: 2
+    note: 2 s porque o robô passa por estados transitórios de cerca de 0,2 s.
+  actions:
+  - action: notify.mobile_app_s23
+    data:
+      title: Faxina terminada
+      message: 'O robô está voltando para a base. Bateria: {{ states(''sensor.robo_x500_bateria'')
+        | int(0) }}%.'
+      data:
+        ttl: 0
+        priority: high
+        notification_icon: mdi:robot-vacuum
+        tag: robo-limpeza
+        actions:
+        - action: robo_x500_parar
+          title: Parar
+  mode: single
+  max_exceeded: silent
+- id: robo_x500_acoes_notificacao
+  alias: 'Robô: ações da notificação (Parar/Reiniciar)'
+  description: 'Trata os botões das notificações do robô X500: Parar interrompe a
+    volta à base e manda um aviso silencioso com Reiniciar; Reiniciar retoma a limpeza.'
+  triggers:
+  - trigger: event
+    event_type: mobile_app_notification_action
+    event_data:
+      action: robo_x500_parar
+    id: parar
+  - trigger: event
+    event_type: mobile_app_notification_action
+    event_data:
+      action: robo_x500_reiniciar
+    id: reiniciar
+  actions:
+  - choose:
+    - conditions:
+      - condition: trigger
+        id: parar
+      - condition: state
+        entity_id: sensor.robo_x500_estado
+        state: Voltando à base
+        note: 'Notificação antiga: se ele já chegou à base, não há o que parar.'
+      sequence:
+      - action: button.press
+        target:
+          entity_id: button.robo_x500_parar
+      - wait_template: '{{ states(''sensor.robo_x500_estado'') in [''Parado'', ''Hibernando'']
+          }}'
+        timeout:
+          seconds: 15
+        continue_on_timeout: true
+      - if:
+        - condition: state
+          entity_id: sensor.robo_x500_estado
+          state:
+          - Parado
+          - Hibernando
+        then:
+        - action: notify.mobile_app_s23
+          data:
+            message: Faxina parada
+            data:
+              channel: Robô silencioso
+              importance: low
+              notification_icon: mdi:robot-vacuum
+              tag: robo-limpeza
+              actions:
+              - action: robo_x500_reiniciar
+                title: Reiniciar
+        else:
+        - action: notify.mobile_app_s23
+          data:
+            title: O robô não parou
+            message: 'Estado atual: {{ states(''sensor.robo_x500_estado'') }}.'
+            data:
+              ttl: 0
+              priority: high
+              notification_icon: mdi:robot-vacuum-alert
+              tag: robo-limpeza
+    - conditions:
+      - condition: trigger
+        id: reiniciar
+      - condition: state
+        entity_id: switch.robo_x500_limpeza_automatica
+        state: 'off'
+      sequence:
+      - action: switch.turn_on
+        target:
+          entity_id: switch.robo_x500_limpeza_automatica
+  mode: queued
+  max: 3

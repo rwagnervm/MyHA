@@ -1,0 +1,132 @@
+default_config:
+
+frontend:
+  themes: !include_dir_merge_named themes
+
+automation: !include automations.yaml
+script: !include scripts.yaml
+scene: !include scenes.yaml
+group: !include groups.yaml
+
+alarm_control_panel:
+  - platform: manual
+    code: !secret alarm_code
+    name: Alarme
+    delay_time: 0
+    code_arm_required: false
+    arming_time: 0
+    trigger_time: 60000
+
+template:
+  - binary_sensor:
+      - name: "Dirigindo"
+        state: "{{ '(Honda HFT)' in (state_attr('sensor.s23_rwvm_bluetooth_connection', 'connected_paired_devices') | string) }}"
+
+shell_command:
+  reboot_ont: "bash /config/scripts/reboot-ont.sh --reboot"
+  teste_login_ont: "bash /config/scripts/reboot-ont.sh --test-login"
+  snapshot_rua1: !secret cmd_snapshot_rua1
+  snapshot_garagem: >-
+    curl --fail --silent --max-time 10 --write-out "%{size_download}"
+    "http://ccab4aaf-frigate-fa:1984/api/frame.jpeg?src=garagem"
+    -o "{{ file }}"
+  reiniciar_camera_intelbras: !secret cmd_reboot_intelbras
+  desligar_computador: >-
+    ssh -i /config/.ssh/id_ed25519_pc
+    -o StrictHostKeyChecking=accept-new
+    -o UserKnownHostsFile=/config/.ssh/known_hosts
+    -o ConnectTimeout=5
+    pedro@192.168.68.50 "shutdown /s /t 0"
+
+wake_on_lan:
+
+switch:
+  - platform: wake_on_lan
+    name: Computador do Pedro
+    mac: "24:4B:FE:0C:55:7F"
+    host: 192.168.68.50
+    turn_off:
+      - action: shell_command.desligar_computador
+
+http:
+  use_x_forwarded_for: true
+  trusted_proxies:
+    - 172.30.33.0/24
+    - 127.0.0.1/32
+    - 192.168.68.0/22
+
+google_assistant:
+  project_id: !secret google_assistant_project_id
+  report_state: true
+  service_account: !include SERVICE_ACCOUNT.json
+
+alexa:
+  smart_home:
+    locale: pt-BR
+
+lovelace:
+  dashboards:
+    lovelace-yaml:
+      mode: yaml
+      title: Wagner
+      icon: mdi:code-braces
+      show_in_sidebar: true
+      filename: dashboards/wagner.yaml
+    dashboard-camera:
+      mode: yaml
+      title: Câmera
+      icon: mdi:cctv
+      show_in_sidebar: true
+      filename: dashboards/camera.yaml
+    doorbell-test:
+      mode: yaml
+      title: Campainha
+      icon: mdi:doorbell
+      show_in_sidebar: true
+      filename: dashboards/campainha.yaml
+    echo-casa:
+      mode: yaml
+      title: Echo Casa
+      icon: mdi:home-lightbulb
+      show_in_sidebar: false
+      filename: dashboards/echo-casa.yaml
+    echo-rua:
+      mode: yaml
+      title: Echo Rua
+      icon: mdi:cctv
+      show_in_sidebar: false
+      filename: dashboards/echo-rua.yaml
+
+mqtt:
+  device_tracker:
+    - name: "WRV"
+      state_topic: "carro/wrv/estado"
+      json_attributes_topic: "carro/wrv/gps"
+      source_type: gps
+
+# Histórico: guarda 24h (estatísticas de longo prazo continuam). Exclui entidades de diagnóstico/alta frequência sem valor histórico.
+# Elas continuam funcionando em automações e painéis, só não são gravadas.
+recorder:
+  purge_keep_days: 1
+  exclude:
+    domains:
+      - camera
+      - image
+    entity_globs:
+      - sensor.sala_echo_show_microphone_*
+      - sensor.frigate_*fps*
+      - sensor.*_all_*count
+      - sensor.*_person_*count
+      - sensor.*_car_*count
+      - sensor.*_dog_*count
+      - sensor.*_cat_*count
+      - sensor.roteador0*_deco_*_up
+      - sensor.roteador0*_deco_*_down
+      - sensor.system_monitor_cpu_pressure_*
+      - binary_sensor.rua01_*
+    entities:
+      - sensor.sala_echo_show_person_confidence
+      - sensor.sala_echo_show_lux
+      - sensor.system_monitor_processor_use
+      - sensor.tze200_2aaelwxk_ts0225_illuminance
+      - media_player.mi_box

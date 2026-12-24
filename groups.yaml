@@ -1,0 +1,62 @@
+escada_binary_sensors:
+  entities:
+    - binary_sensor.movimento_escada_cima
+    - binary_sensor.movimento_escada_baixo
+
+luzes_casa:
+  entities:
+    - group.luzes_baixo
+    - group.luzes_cima
+
+todos_dispositivos:
+  entities:
+    - light.luz_garagem
+    - light.luz_sala
+    - light.luz_da_sala_2
+    - light.luz_da_sala_3
+    - light.luz_cozinha
+    - light.luz_lavabo_teto
+    - light.luz_lavabo_espelho
+    - light.luz_quarto_pedro_luz_do_quarto_do_pedro
+    - light.luz_area_servico
+    - light.luz_quintal
+    - light.luz_da_escada_1
+    - light.luz_da_escada_teto
+    - light.luz_quarto_wagner
+    - light.luz_banheiro_teto
+    - light.luz_banheiro_espelho
+    - light.luz_varanda
+    - light.luz_quarto_paula
+    - light.luz_varanda_tras
+    - fan.ventilador_da_paula
+    - fan.ventilador_do_wagner_ventilador_do_quarto_do_wagner
+    - climate.ir_quarto_ar_condicionado_quarto_wagner
+    - climate.ar_condicionado_paula
+
+luzes_cima:
+  entities:
+    - light.luz_da_escada_1
+    - light.luz_da_escada_teto
+    - light.luz_quarto_wagner
+    - light.luz_banheiro_teto
+    - light.luz_banheiro_espelho
+    - light.luz_varanda
+    - light.luz_quarto_paula
+    - light.luz_varanda_tras
+
+luzes_baixo:
+  entities:
+    - light.luz_garagem
+    - light.luz_sala
+    - light.luz_da_sala_2
+    - light.luz_da_sala_3
+    - light.luz_cozinha
+    - light.luz_lavabo_teto
+    - light.luz_lavabo_espelho
+    - light.luz_quarto_pedro
+    - light.luz_area_servico
+    - light.luz_quintal
+#movimento_baixo:
+#  entities:
+#    - binary_sensor.porta_da_frente
+#    - binary_sensor.movimentocozinha_motion

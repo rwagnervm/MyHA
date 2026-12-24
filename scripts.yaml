@@ -1,0 +1,43 @@
+echo_show_camera_rua_ao_vivo:
+  alias: 'Echo Show: câmera da rua ao vivo'
+  description: Fecha o dashboard do Echo Show e abre a câmera da rua ao vivo por 2
+    minutos; ao fechar a câmera, o Echo volta ao relógio.
+  mode: single
+  max_exceeded: silent
+  icon: mdi:cctv
+  sequence:
+  - action: esphome.echo_show_dashboard_hide
+    note: Sem isso, fechar a câmera volta ao dashboard em vez do relógio.
+  - action: esphome.echo_show_home_show_camera
+    data:
+      entity: camera.rua1
+      seconds: 120
+reiniciar_internet:
+  alias: Reiniciar internet
+  icon: mdi:router-wireless-off
+  mode: single
+  max_exceeded: silent
+  description: Reinicia o roteador da operadora (ONT, via /config/scripts/reboot-ont.sh)
+    e as 3 Decos TP-Link. A internet fica fora por ~3 minutos.
+  sequence:
+  - alias: Reiniciar roteador da operadora
+    action: shell_command.reboot_ont
+    response_variable: ont
+    continue_on_error: true
+  - alias: Reiniciar as Decos (mesh TP-Link)
+    action: tplink_deco.reboot_deco
+    data:
+      device_id:
+      - 36e132d1aa8176ee12f9709abac27c75
+      - 8f44e9672d9bc132df0bdfd74521cd3d
+      - e6fd8480006485133b36e60fb5c9a6b9
+    continue_on_error: true
+  - alias: Registrar resultado
+    action: persistent_notification.create
+    data:
+      notification_id: reiniciar_internet
+      title: Reiniciar internet
+      message: '{{ now().strftime(''%d/%m %H:%M'') }} — Roteador da operadora: {{
+        (ont.stdout if ont is defined and ont.stdout else ''sem resposta do script'')
+        }} (código {{ ont.returncode if ont is defined else ''?'' }}). Decos: comando
+        de reinício enviado.'

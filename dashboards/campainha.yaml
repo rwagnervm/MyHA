@@ -1,0 +1,10 @@
+views:
+  - title: Campainha
+    path: campainha
+    panel: true
+    cards:
+      - type: custom:webrtc-camera
+        url: campainha
+        mode: webrtc
+        media: video,audio,microphone
+        ui: true

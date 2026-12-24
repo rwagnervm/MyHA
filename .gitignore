@@ -1,0 +1,27 @@
+# Allowlist: ignora tudo e libera só o que deve ser versionado.
+*
+!*/
+!.gitignore
+!.yamllint
+!*.md
+!*.yaml
+!*.example
+!.github/**
+!.stubs/**
+!scripts/*.sh
+!esphome/custom_components/**
+
+# Nunca versionar
+secrets.yaml
+esphome/secrets.yaml
+SERVICE_ACCOUNT.json
+*.env
+__pycache__/
+*.pyc
+.storage/
+.esphome/
+www/
+tts/
+
+# Blueprints padrão do HA (não são nossos)
+blueprints/

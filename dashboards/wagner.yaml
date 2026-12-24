@@ -1,0 +1,23 @@
+title: Wagner
+views:
+  - title: Energia
+    path: energia
+    icon: mdi:flash
+    type: panel
+    cards:
+      - type: vertical-stack
+        cards:
+          - type: history-graph
+            title: Consumo da casa x Geração solar (últimas 24h)
+            hours_to_show: 24
+            entities:
+              - entity: sensor.medidor_geral_potencia_geral
+                name: Consumo
+              - entity: sensor.dwh9cf10bd_output_power
+                name: Geração solar
+          - type: history-graph
+            title: Tensão da casa (últimas 24h)
+            hours_to_show: 24
+            entities:
+              - entity: sensor.medidor_geral_voltagem_geral
+                name: Tensão

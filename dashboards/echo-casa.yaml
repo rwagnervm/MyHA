@@ -1,0 +1,174 @@
+views:
+  - title: Casa
+    path: casa
+    type: sections
+    max_columns: 2
+    sections:
+      - type: grid
+        cards:
+          - type: heading
+            heading: Sala e Cozinha
+            icon: mdi:sofa
+          - type: tile
+            entity: light.luz_sala
+            name: Sala
+            grid_options:
+              columns: 6
+          - type: tile
+            entity: light.luz_sala_2
+            name: Sala 2
+            grid_options:
+              columns: 6
+          - type: tile
+            entity: light.luz_mesa
+            name: Mesa
+            grid_options:
+              columns: 6
+          - type: tile
+            entity: light.luz_cozinha
+            name: Cozinha
+            grid_options:
+              columns: 6
+          - type: tile
+            entity: light.luz_garagem
+            name: Garagem
+            grid_options:
+              columns: 6
+          - type: tile
+            entity: media_player.tv_sala_qn50q60aagxzd
+            name: TV Sala
+            tap_action:
+              action: toggle
+            grid_options:
+              columns: 6
+      - type: grid
+        cards:
+          - type: heading
+            heading: Quarto Wagner
+            icon: mdi:bed
+            heading_style: title
+          - type: tile
+            entity: light.luz_quarto_wagner
+            name: Luz Wagner
+            grid_options:
+              columns: 6
+          - type: tile
+            entity: climate.ar_condicionado_wagner
+            name: Ar Wagner
+            grid_options:
+              columns: 6
+          - type: tile
+            entity: media_player.quarto_wagner_hub_tv_do_quarto_do_wagner
+            name: TV Wagner
+            tap_action:
+              action: toggle
+            grid_options:
+              columns: 6
+          - type: tile
+            entity: light.luz_varanda
+            name: Varanda
+            grid_options:
+              columns: 6
+      - type: grid
+        cards:
+          - type: heading
+            heading: Quarto Paula
+            icon: mdi:bed
+            heading_style: title
+          - type: tile
+            entity: light.luz_quarto_paula
+            name: Luz Paula
+            grid_options:
+              columns: 6
+          - type: tile
+            entity: climate.ar_condicionado_paula
+            name: Ar Paula
+            grid_options:
+              columns: 6
+          - type: tile
+            entity: fan.ventilador_da_paula
+            name: Ventilador Paula
+            grid_options:
+              columns: 6
+          - type: tile
+            entity: light.luz_varanda_tras
+            name: Varanda de trás
+            grid_options:
+              columns: 6
+      - type: grid
+        cards:
+          - type: heading
+            heading: Quarto Pedro
+            icon: mdi:bed
+            heading_style: title
+          - type: tile
+            entity: light.luz_quarto_pedro
+            name: Luz Pedro
+            grid_options:
+              columns: 6
+          - type: tile
+            entity: switch.computador_do_pedro
+            name: PC Pedro
+            grid_options:
+              columns: 6
+      - type: grid
+        cards:
+          - type: heading
+            heading: Banheiros e escada
+            icon: mdi:shower
+          - type: tile
+            entity: light.luz_banheiro_teto
+            name: Banheiro
+            grid_options:
+              columns: 6
+          - type: tile
+            entity: light.luz_lavabo_teto
+            name: Lavabo
+            grid_options:
+              columns: 6
+          - type: tile
+            entity: light.luz_escada_teto
+            name: Escada teto
+            grid_options:
+              columns: 6
+          - type: tile
+            entity: light.luz_escada_1
+            name: Escada 1
+            grid_options:
+              columns: 6
+      - type: grid
+        cards:
+          - type: heading
+            heading: Área externa
+            icon: mdi:home-roof
+          - type: tile
+            entity: light.luz_quintal
+            name: Quintal
+            grid_options:
+              columns: 6
+          - type: tile
+            entity: light.luz_area_servico
+            name: Área de serviço
+            grid_options:
+              columns: 6
+          - type: tile
+            entity: cover.portao_garagem_portao_da_garagem
+            name: Portão
+            tap_action:
+              action: none
+            grid_options:
+              columns: 6
+          # Toque: limpar -> voltar à base -> parar. O sensor "resumo" junta bateria e estado.
+          - type: tile
+            entity: sensor.robo_x500_resumo
+            name: Robô
+            icon: mdi:robot-vacuum
+            tap_action:
+              action: perform-action
+              perform_action: button.press
+              target:
+                entity_id: button.robo_x500_ciclo_de_limpeza
+            hold_action:
+              action: more-info
+            grid_options:
+              columns: 6
